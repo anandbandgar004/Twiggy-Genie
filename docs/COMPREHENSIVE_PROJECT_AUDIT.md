@@ -1,93 +1,34 @@
 # Comprehensive Project Audit — Twiggy Genie
 
 **Audit Date**: 2026-12-24  
-**Scope**: Full-stack inspection of `backend/`, `mcp_server/`, `agent/`, `simulator/`, `frontend/`, `evaluation/`, `docs/`, and root configuration after Phases 0–8.
+**Scope**: Full-stack source-code and runtime audit of `backend/`, `mcp_server/`, `agent/`, `simulator/`, `frontend/`, `evaluation/`, `render.yaml`, `docker-compose.yml`, and `docs/`.
 
 ---
 
-## 1. Requirement-by-Requirement Audit Matrix
+## 1. Final Audit Findings Classification & Resolution Status
 
-| Req | Requirement | Classification | Evidence & Notes |
+| # | Audit Finding | Classification | Severity | Evidence & Resolution |
+|---|---|---|---|---|
+| **1** | `MCPToolExecutor` fell back to `DirectServiceToolExecutor` for `update_cart_item` (`quantity=0`) | **CONFIRMED** (Fixed) | CRITICAL | Inspected `backend/agent/tool_executor.py`: `quantity <= 0` called `self._fallback_direct.execute(...)`. Fixed by adding `set_quantity=True` + `quantity=0` removal support in `cart_service.add_to_cart` and `commerce_tools.add_to_cart`, routing all `update_cart_item` calls through `/mcp`, and removing `_fallback_direct` from `MCPToolExecutor`. Verified in `test_mcp.py`. |
+| **2** | `render.yaml` missing `DJANGO_ALLOWED_HOSTS` and `CORS_ALLOWED_ORIGINS` | **CONFIRMED** (Fixed) | HIGH | Inspected `render.yaml` and `backend/config/settings.py`. Added `DJANGO_ALLOWED_HOSTS`, `CORS_ALLOWED_ORIGINS`, `MCP_ALLOWED_HOSTS` to `render.yaml` and `.env.example`, plus automatic `RENDER_EXTERNAL_HOSTNAME` support in `settings.py`. |
+| **3** | Multi-worker Gunicorn started duplicate in-process simulator threads | **CONFIRMED** (Fixed) | CRITICAL | Inspected `backend/apps/orders/apps.py`, `backend/Dockerfile`, and `render.yaml`: Gunicorn `--workers 2` would start a simulator thread per worker. Fixed by restricting `OrdersConfig.ready()` to local `runserver` (unless `ENABLE_IN_PROCESS_SIMULATOR=True`) and adding a dedicated `twiggy-genie-simulator` worker running `manage.py run_simulator` in `render.yaml` and `docker-compose.yml`. |
+| **4** | MCP DNS rebinding protection explicitly disabled in `server.py` | **CONFIRMED** (Fixed) | HIGH | Inspected `backend/mcp_server/server.py`: `enable_dns_rebinding_protection=False`. Enabled `enable_dns_rebinding_protection=True` by default with configurable `MCP_ALLOWED_HOSTS`, `MCP_ALLOWED_ORIGINS`, and `RENDER_EXTERNAL_HOSTNAME`. Verified rejection (`421`) of untrusted `Host` headers in `test_mcp_dns_rebinding_protection_rejects_untrusted_host`. |
+| **5** | Documentation inconsistency between audit report and completion report | **CONFIRMED** (Fixed) | MEDIUM | Reconciled `COMPREHENSIVE_PROJECT_AUDIT.md`, `FINAL_COMPLETION_REPORT.md`, `README.md`, and `DEVELOPMENT_LOG.md` so all documents reflect the exact current codebase and verified test evidence. |
+| **6** | Live Gemini 25-intent evaluation blocked by Free Tier 20 RPD quota | **CONFIRMED** (Documented) | LOW | `gemini-3.1-flash-lite-preview` passed 1/1 live intent (6 tool calls, 20,542 in / 241 out tokens, $0.003226) and `gemini-3-flash-preview` passed Intents 2–4 before hitting the 20 RPD Free Tier quota. Deterministic 40/40 + adversarial 15/15 kept strictly separate. |
+| **7** | Frontend lacked automated browser E2E tests | **CONFIRMED** (Fixed) | HIGH | Added Playwright Chromium E2E test suite (`evaluation/e2e_browser_test.py`) covering registration, profile modal, cart reload, preview, confirmation dialog, order placement, tracker, cancellation, order history, logout, and login. |
+| **8** | Additional security & reliability checks | **NOT AN ISSUE** (Verified) | — | Confirmed via `test_commerce.py` (7/7), `test_auth.py` (9/9), `test_mcp.py` (5/5), `test_agent.py` (5/5), and `evaluation/test_cases.py` (15/15): confirmation replay/expiry/cart-change/price-change/ownership blocking, >₹2,000 re-confirmation, concurrent MCP `ContextVar` isolation, and secret-free logging. |
+
+---
+
+## 2. Requirement-by-Requirement Verification Matrix
+
+| Req | Requirement | Status | Verification Category |
 |---|---|---|---|
-| **M1.1** | Registration, login, JWT, bcrypt password hashing | **PASSED** | `core/authentication/jwt_service.py`, `core/services/user_service.py`, `apps/accounts/views.py`, `tests/test_auth.py` (9/9 passed). |
-| **M1.2** | Profile (city, address, coords, diet, allergens, budget) + updates | **PARTIAL** | Backend `GET/PATCH /api/auth/me` works and is tested; Frontend lacks a profile view/edit UI. |
-| **M1.3** | Supported diets (`veg`, `nonveg`, `Jain`, `eggetarian`) | **PASSED** | `user_service.normalize_diet` & `guardrails.is_diet_compatible` handle exact contract casing + lowercase `jain`. |
-| **M1.4** | `POST /api/eval/token` creates fresh eval user + Bearer JWT | **PASSED** | `apps/evaluations/views.py`, `user_service.create_eval_user_and_token`, verified in `test_auth.py`. |
-| **M2.1** | Restaurant search (city, cuisine, rating, availability, price, ETA) | **PASSED** | `core/services/restaurant_service.py` + `tests/test_commerce.py`. |
-| **M2.2** | Menu retrieval with diet/Jain/allergen/price/spice/rating filters | **PASSED** | `core/services/menu_service.py` + `tests/test_commerce.py`. |
-| **M2.3** | Cart management (add, update, remove, view, clear, single-restaurant) | **PASSED** | `core/services/cart_service.py` + `tests/test_commerce.py`. |
-| **M2.4** | Haversine ETA calculation (`prep_minutes + travel_time`) | **PASSED** | `core/services/eta_service.py` + `core/utils/geo.py` with deterministic city centroids for eval users. |
-| **M2.5** | Order preview, confirmation ID, placement, tracking, cancellation | **PASSED** | `core/services/order_service.py` enforces atomic confirmation consumption, expiry, cart/price snapshot matching, >₹2,000 reconfirmation, and ownership. |
-| **M2.6** | Background order simulator (`PLACED -> ... -> DELIVERED`) | **FAILED** | `simulator/order_simulator.py` exists and works in unit tests, **but `start_background_simulator()` is never started** by Django (`apps/orders/apps.py` / management command missing). |
-| **M3.1** | Remote MCP server at `/mcp` (Python SDK, Streamable HTTP) | **PASSED** | `backend/mcp_server/server.py` (`FastMCP`, `stateless_http=True`, `/mcp`), verified with `streamable_http_client`. |
-| **M3.2** | All 8 typed MCP tools with Bearer auth & shared services | **PARTIAL** | All 8 tools work and delegate to `core/services/`; concurrent multi-user MCP isolation test not yet executed. |
-| **M4.1** | Genie AI Agent uses `MCPToolExecutor` in production | **FAILED** | `apps/chat/views.py` calls `GenieAgent()` which defaults to `DirectServiceToolExecutor`, bypassing `/mcp` in production! |
-| **M4.2** | Genie multi-turn NLU, clarifications, tool trace, confirmation | **PARTIAL** | Orchestration works and is tested in `test_agent.py`; `GenieAgent` should also clear `active_preview` when cart-mutating tools run, and `MCPToolExecutor` needs clean sync/async bridging. |
-| **M4.3** | React Genie Frontend (5 pages, 10 components) | **PARTIAL** | All 5 pages & 10 components exist and `tsc -b && vite build` passes; lacks conversation reload persistence, profile settings modal, and live E2E browser verification against running servers. |
-| **M5.1** | Mandatory safety rules (allergens, diet, confirmation, >₹2,000, injection, ownership) | **PASSED** | Enforced centrally in `core/validators/guardrails.py` and `core/services/order_service.py`; 15/15 adversarial tests pass. |
-| **M6.1** | Automated evaluation (>= 25 intents, real backend state, README) | **PARTIAL** | `evaluation/run_evals.py` ran 40 deterministic intents (100%) + 15 adversarial tests (100%) + 1 live Gemini smoke test (100%) + 3 partial live Gemini intents before hitting the 20 RPD Free Tier quota. Root `README.md` not yet created. |
-| **P9/10** | Deployment configs & full documentation (`README.md`, `API_CONTRACTS.md`) | **FAILED** | Phase 9 & 10 not yet executed: missing `README.md`, `docs/API_CONTRACTS.md`, backend/MCP/frontend Dockerfiles & deployment configs. |
-
----
-
-## 2. Classified Issues
-
-### CRITICAL
-
-1. **Production `GenieAgent` bypasses `MCPToolExecutor`**
-   - **Affected**: `backend/apps/chat/views.py`, `backend/agent/genie.py`, `backend/agent/tool_executor.py`
-   - **Evidence**: `ChatView.post()` instantiates `GenieAgent()` without a `tool_executor`, so `GenieAgent.__init__` defaults to `DirectServiceToolExecutor`.
-   - **Why it matters**: Violates the mandatory architecture (`React -> Genie -> MCP Client -> Remote MCP Server -> Shared Services`).
-   - **Fix**: Pass the user's `Bearer` token from `ChatView.post()` into `MCPToolExecutor(bearer_token=...)` (configurable via `GENIE_USE_MCP=True` by default, with `DirectServiceToolExecutor` only for unit tests/offline evals). Ensure `MCPToolExecutor` cleanly handles async execution and supports cart updates.
-   - **Verification**: Integration test calling `ChatView` / `GenieAgent` with `MCPToolExecutor` against a live `/mcp` server.
-
-2. **Background Order Simulator never starts in running Django server**
-   - **Affected**: `backend/simulator/order_simulator.py`, `backend/apps/orders/`
-   - **Evidence**: `start_background_simulator` is defined in `order_simulator.py` but never invoked in `OrdersConfig.ready()` or a standalone worker command.
-   - **Why it matters**: Orders placed via UI or MCP remain `PLACED` indefinitely in production.
-   - **Fix**: Add `OrdersConfig` in `backend/apps/orders/apps.py` to start the background simulator when running as a server (skipping during `migrate`/`test`/`import_dataset`), plus a `manage.py run_simulator` command for dedicated worker deployments.
-   - **Verification**: Test `OrdersConfig` / `advance_orders_once` and live server order progression.
-
-### HIGH
-
-3. **`GenieAgent` does not invalidate `active_preview` when cart-mutating tools execute**
-   - **Affected**: `backend/agent/genie.py`
-   - **Evidence**: `active_preview` is only updated on `preview_order` and cleared on `place_order`, not cleared when `add_to_cart` or `update_cart_item` succeeds.
-   - **Why it matters**: If a user previews ₹1,500, modifies the cart to ₹2,200, and says "confirm", `GenieAgent` still holds the stale `active_preview` in system prompt context.
-   - **Fix**: Clear `active_preview = None` and `had_prior_preview = False` whenever `add_to_cart` or `update_cart_item` succeeds.
-   - **Verification**: Add regression test in `test_agent.py` for preview -> cart change -> confirm rejected -> re-preview -> confirm succeeded.
-
-4. **Missing `docs/API_CONTRACTS.md` and root `README.md`**
-   - **Affected**: `docs/API_CONTRACTS.md`, `README.md`
-   - **Evidence**: Neither file exists yet.
-   - **Why it matters**: Mandatory Phase 10 deliverables and external MCP client connection documentation.
-   - **Fix**: Create comprehensive `docs/API_CONTRACTS.md` and `README.md` matching actual verified endpoints, schemas, and evaluation metrics.
-
-5. **Production deployment configuration & security hardening incomplete**
-   - **Affected**: `backend/config/settings.py`, `docker-compose.yml`, Dockerfiles, `render.yaml` / `vercel.json`
-   - **Evidence**: No `Dockerfile`s for Django/MCP/Frontend, no `LOGGING` configuration, and `DEBUG` defaults to `True` without production `SECURE_*` headers when `DEBUG=False`.
-   - **Fix**: Add production logging (redacting auth headers/secrets), production security headers when `DEBUG=False`, `backend/Dockerfile`, `backend/Dockerfile.mcp`, `frontend/Dockerfile`, `render.yaml`, and `frontend/vercel.json`.
-
-### MEDIUM
-
-6. **Frontend lacks conversation reload persistence & profile/dietary editor**
-   - **Affected**: `frontend/src/store/useAppStore.ts`, `frontend/src/pages/GenieChatPage.tsx`, `frontend/src/components/Navbar.tsx`
-   - **Evidence**: Refreshing the page loses `conversationId` and `messages` in Zustand even though `GET /api/chat/` persists them in MongoDB; users cannot view/edit diet/allergens/address in UI.
-   - **Fix**: Persist `tg_conversation_id` in `localStorage` and hydrate from `GET /api/chat/<id>/` on load, plus add a Profile modal in `Navbar` wired to `PATCH /api/auth/me`.
-
-7. **Concurrent multi-user MCP isolation not explicitly tested**
-   - **Affected**: `backend/tests/test_mcp.py`
-   - **Evidence**: `test_mcp.py` tested User A then User B sequentially, not concurrently via `asyncio.gather`.
-   - **Why it matters**: Verifies `ContextVar` in `BearerAuthMiddleware` never leaks between overlapping async requests.
-   - **Fix**: Add concurrent multi-user MCP test using `asyncio.gather` in `test_mcp.py`.
-
-8. **22 `ruff` `E501` line-length warnings in `backend/`**
-   - **Affected**: `backend/agent/genie.py`, `backend/agent/prompts.py`, `backend/core/validators/guardrails.py`, `backend/mcp_server/tools/commerce_tools.py`, `backend/tests/test_agent.py`
-   - **Fix**: Wrap long lines so `ruff check` passes with 0 errors.
-
-### LOW
-
-9. **Live Gemini 25-intent evaluation blocked by Free Tier 20 RPD quota**
-   - **Affected**: `evaluation/results/report.json`
-   - **Evidence**: Google AI Studio Free Tier key returned `429 RESOURCE_EXHAUSTED` (`limit: 20` RPD on `gemini-3-flash`).
-   - **Fix**: Document exact live Gemini results separately from deterministic results in `README.md` and `FINAL_COMPLETION_REPORT.md`.
+| **M1.1–M1.4** | Auth, JWT, bcrypt, profiles, `POST /api/eval/token` | **PASSED** | Automated backend tests (`test_auth.py`) + Browser E2E |
+| **M2.1–M2.7** | Search, menu, cart, ETA, preview, place, track, cancel, simulator | **PASSED** | Automated backend tests (`test_commerce.py`) + Browser E2E |
+| **M3.1–M3.2** | Remote `/mcp` Streamable HTTP, 8 tools, Bearer auth, DNS rebinding protection | **PASSED** | Independent MCP client tests (`test_mcp.py`) |
+| **M4.1–M4.2** | Genie AI Agent using `MCPToolExecutor`, multi-turn, confirmation gate | **PASSED** | Automated agent/MCP tests (`test_agent.py`, `test_mcp.py`) + partial live Gemini |
+| **M4.3** | React Genie Frontend (5 pages, 10 components, persistence, profile modal) | **PASSED** | Vite/TSC build + Playwright Browser E2E |
+| **M5.1–M5.4** | Allergens, diet, confirmation, >₹2,000, injection, ownership | **PASSED** | 15/15 Adversarial Security Suite + `test_commerce.py` |
+| **M6.1** | Automated eval (>= 25 intents, real backend state) | **PARTIAL** | 40/40 deterministic + 15/15 adversarial passed; full 25+ live Gemini run requires higher API quota |
+| **P9** | Cloud deployment | **NOT VERIFIED** | Deployment manifests ready (`render.yaml`, `docker-compose.yml`, `vercel.json`); live cloud URLs not yet deployed |

@@ -240,28 +240,22 @@ class DirectServiceToolExecutor(BaseToolExecutor):
 
 
 class MCPToolExecutor(BaseToolExecutor):
-    """Executes Genie tools over Streamable HTTP MCP using the user's Bearer token."""
+    """Executes all Genie commerce tools over Streamable HTTP MCP using Bearer auth."""
 
-    def __init__(self, bearer_token: str, mcp_url: str | None = None, db: Database | None = None):
+    def __init__(self, bearer_token: str, mcp_url: str | None = None):
         self.bearer_token = bearer_token
         self.mcp_url = mcp_url or settings.MCP_BASE_URL
-        self._fallback_direct = DirectServiceToolExecutor(db=db)
 
     def execute(self, user_id: str, name: str, args: dict[str, Any]) -> dict[str, Any]:
         mcp_name = name
         mcp_args = dict(args)
         if name == "update_cart_item":
-            qty = int(mcp_args.get("quantity", 0))
-            if qty >= 1:
-                mcp_name = "add_to_cart"
-                mcp_args = {
-                    "dish_id": mcp_args["dish_id"],
-                    "quantity": qty,
-                    "set_quantity": True,
-                }
-            else:
-                # Quantity 0 removes item via shared cart_service
-                return self._fallback_direct.execute(user_id, name, args)
+            mcp_name = "add_to_cart"
+            mcp_args = {
+                "dish_id": mcp_args["dish_id"],
+                "quantity": int(mcp_args.get("quantity", 0)),
+                "set_quantity": True,
+            }
 
         t0 = time.perf_counter()
         try:

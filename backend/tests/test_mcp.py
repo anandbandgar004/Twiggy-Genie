@@ -250,3 +250,25 @@ def test_genie_agent_uses_mcp_tool_executor_end_to_end(mcp_server_url):
     assert all(tc["ok"] for tc in res["tool_calls"])
     assert res["active_preview"] is not None
     assert res["cart"]["items"][0]["dish_id"] == "D0001"
+
+    # Verify update_cart_item with quantity=0 removes item via MCP (no direct bypass)
+    rem_res = executor.execute(user["id"], "update_cart_item", {"dish_id": "D0001", "quantity": 0})
+    assert rem_res["ok"] is True
+    assert rem_res["data"]["items"] == []
+
+
+@pytest.mark.anyio
+async def test_mcp_dns_rebinding_protection_rejects_untrusted_host(mcp_server_url):
+    user_info = create_eval_user_and_token(
+        {"diet": "veg", "allergens": [], "city": "Bengaluru", "budget": 500}
+    )
+    async with httpx.AsyncClient() as client:
+        resp = await client.post(
+            mcp_server_url,
+            headers={
+                "Authorization": f"Bearer {user_info['token']}",
+                "Host": "evil.attacker.example",
+            },
+            json={"jsonrpc": "2.0", "method": "tools/list", "id": 1},
+        )
+        assert resp.status_code == 421

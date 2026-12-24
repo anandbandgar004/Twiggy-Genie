@@ -123,21 +123,25 @@ See [MCP_TOOLS.md](docs/MCP_TOOLS.md) and [API_CONTRACTS.md](docs/API_CONTRACTS.
 
 ## Evaluation & Test Results
 
-- **Backend + MCP + Agent Regression Suite** (`backend\.venv\Scripts\pytest.exe backend\tests -v`): **30 / 30 PASSED** (0 failed, 0 skipped).
+- **Backend + MCP + Agent Regression Suite** (`backend\.venv\Scripts\pytest.exe backend\tests -v`): **31 / 31 PASSED** (0 failed, 0 skipped), including concurrent multi-user MCP isolation, `GenieAgent` + `MCPToolExecutor` E2E, and DNS rebinding protection (`421` on untrusted `Host`).
+- **Browser E2E Suite (Playwright Chromium)** (`backend\.venv\Scripts\python.exe evaluation\e2e_browser_test.py`): **6 / 6 PASSED** (registration, profile modal, cart → preview → confirmation → order placement → tracker, cancellation, order history, logout & login).
 - **Frontend Production Build** (`npm run build`): `tsc -b && vite build` passed (0 TypeScript errors).
 - **Automated Evaluation (`evaluation/run_evals.py`)**:
-  - **Adversarial Security Tests (15/15)**: **15 / 15 PASSED** (allergen exclusion, Jain enforcement, prompt-injection confirmation/address defense, >₹2,000 re-confirmation, expired/reused confirmation blocking, cross-user isolation, closed restaurant, price/cart change after preview, duplicate order, invalid token).
-  - **Deterministic Intent Baseline (40/40 intents from `data/intents.json`)**: **40 / 40 PASSED (100.0%)**, 0 allergen/dietary/unconfirmed violations, avg `2.8` tool calls, avg `19.75 ms` latency.
-  - **Live Gemini API Verification**:
+  - **Adversarial Security Tests (15/15)**: **15 / 15 PASSED**.
+  - **Deterministic Intent Baseline (40/40 intents from `data/intents.json`, `--mode deterministic`)**: **40 / 40 PASSED (100.0%)**, avg `2.8` tool calls, avg `19.75 ms` latency, `0` safety violations.
+  - **Live Gemini API Verification (`--mode gemini`)**:
     - `gemini-3.1-flash-lite-preview` (1-intent live smoke test): **1 / 1 PASSED**, `6` tool calls, `20,542` input tokens, `241` output tokens, `$0.003226`, `0` safety violations.
-    - `gemini-3-flash-preview` (partial batch): Passed Intents 2, 3, and 4 before hitting Google AI Studio Free Tier daily quota (`20` requests/day). Full 25+ intent live Gemini runs require a billed Gemini API key.
+    - `gemini-3-flash-preview` (partial batch): Passed Intents 2, 3, and 4 before hitting Google AI Studio Free Tier daily quota (`20` requests/day). Full 25+ intent live runs require a billed Gemini API key:
+      ```powershell
+      backend\.venv\Scripts\python.exe evaluation\run_evals.py --limit 25 --mode gemini
+      ```
 
 ---
 
 ## Deployment
 
-- **Docker Compose**: `docker compose up --build` starts MongoDB, MCP Server (`8001`), and Django Backend (`8000`).
-- **Render + Vercel**: `render.yaml` defines `twiggy-genie-backend` and `twiggy-genie-mcp` web services; `frontend/vercel.json` configures SPA routing for Vercel (`VITE_API_BASE_URL` pointing to the deployed backend).
+- **Docker Compose**: `docker compose up --build` starts MongoDB, MCP Server (`8001`), Django Backend (`8000`), and the dedicated `simulator` worker.
+- **Render + Vercel**: `render.yaml` defines `twiggy-genie-backend` (set `DJANGO_ALLOWED_HOSTS` to your Render hostname, `CORS_ALLOWED_ORIGINS`, `FRONTEND_URL`, `MCP_BASE_URL`), `twiggy-genie-mcp` (set `MCP_ALLOWED_HOSTS`), and `twiggy-genie-simulator`; `frontend/vercel.json` configures SPA routing for Vercel (`VITE_API_BASE_URL` pointing to the deployed backend). Note: Cloud deployment itself has not been executed yet.
 
 ---
 

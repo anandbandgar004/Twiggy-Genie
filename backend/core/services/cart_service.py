@@ -81,7 +81,11 @@ def add_to_cart(
     set_quantity: bool = False,
     db: Database | None = None,
 ) -> dict[str, Any]:
-    if not isinstance(quantity, int) or isinstance(quantity, bool) or quantity < 1:
+    if not isinstance(quantity, int) or isinstance(quantity, bool):
+        raise ValidationError("quantity must be an integer.")
+    if set_quantity and quantity == 0:
+        return remove_cart_item(user_id, dish_id, db=db)
+    if quantity < 1:
         raise ValidationError("quantity must be a positive integer.")
 
     user = UserRepository(db).find_by_id(user_id)

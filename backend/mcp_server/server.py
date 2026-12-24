@@ -21,7 +21,29 @@ from mcp_server.auth import BearerAuthMiddleware  # noqa: E402
 from mcp_server.tools.commerce_tools import register_tools  # noqa: E402
 
 
+def _parse_csv_env(name: str, default: str) -> list[str]:
+    raw = os.environ.get(name, default)
+    return [item.strip() for item in raw.split(",") if item.strip()]
+
+
 def create_mcp_server() -> FastMCP:
+    enable_rebinding = (
+        os.environ.get("MCP_ENABLE_DNS_REBINDING_PROTECTION", "True").lower()
+        in ("true", "1", "yes")
+    )
+    allowed_hosts = _parse_csv_env(
+        "MCP_ALLOWED_HOSTS",
+        "127.0.0.1:*,localhost:*,mcp:*",
+    )
+    render_host = os.environ.get("RENDER_EXTERNAL_HOSTNAME", "").strip()
+    if render_host and render_host not in allowed_hosts:
+        allowed_hosts.append(render_host)
+
+    allowed_origins = _parse_csv_env(
+        "MCP_ALLOWED_ORIGINS",
+        "http://127.0.0.1:*,http://localhost:*,https://*",
+    )
+
     mcp = FastMCP(
         name="twiggy-genie-mcp",
         instructions=(
@@ -32,7 +54,9 @@ def create_mcp_server() -> FastMCP:
         stateless_http=True,
         json_response=True,
         transport_security=TransportSecuritySettings(
-            enable_dns_rebinding_protection=False,
+            enable_dns_rebinding_protection=enable_rebinding,
+            allowed_hosts=allowed_hosts,
+            allowed_origins=allowed_origins,
         ),
     )
     register_tools(mcp)

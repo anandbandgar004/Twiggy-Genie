@@ -8,6 +8,8 @@ services:
     envVars:
       - key: DJANGO_DEBUG
         value: "False"
+      - key: DJANGO_ALLOWED_HOSTS
+        sync: false # Set to your Render backend hostname, e.g. twiggy-genie-backend.onrender.com
       - key: GENIE_USE_MCP
         value: "True"
       - key: DJANGO_SECRET_KEY
@@ -23,9 +25,11 @@ services:
       - key: GEMINI_MODEL
         value: gemini-3.1-flash-lite-preview
       - key: MCP_BASE_URL
-        sync: false
+        sync: false # e.g. https://twiggy-genie-mcp.onrender.com/mcp
       - key: FRONTEND_URL
-        sync: false
+        sync: false # e.g. https://twiggy-genie.vercel.app
+      - key: CORS_ALLOWED_ORIGINS
+        sync: false # e.g. https://twiggy-genie.vercel.app
 
   - type: web
     name: twiggy-genie-mcp
@@ -36,6 +40,22 @@ services:
     envVars:
       - key: JWT_SECRET_KEY
         sync: false
+      - key: MONGODB_URI
+        sync: false
+      - key: MONGODB_DATABASE
+        value: twiggy_genie
+      - key: MCP_ENABLE_DNS_REBINDING_PROTECTION
+        value: "True"
+      - key: MCP_ALLOWED_HOSTS
+        sync: false # e.g. twiggy-genie-mcp.onrender.com,localhost:*,127.0.0.1:*
+
+  - type: worker
+    name: twiggy-genie-simulator
+    runtime: python
+    rootDir: .
+    buildCommand: pip install -r backend/requirements.txt
+    startCommand: cd backend && python manage.py run_simulator --interval 5 --step 15
+    envVars:
       - key: MONGODB_URI
         sync: false
       - key: MONGODB_DATABASE

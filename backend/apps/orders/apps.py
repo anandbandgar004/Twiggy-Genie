@@ -1,4 +1,9 @@
-"""Orders app configuration that starts the background order simulator in server mode."""
+"""Orders app configuration.
+
+In local single-process development (`manage.py runserver`), starts the background
+order simulator thread automatically. In multi-worker production (Gunicorn), run
+the dedicated `manage.py run_simulator` worker instead to avoid duplicate threads.
+"""
 
 import os
 import sys
@@ -11,16 +16,16 @@ class OrdersConfig(AppConfig):
     name = "apps.orders"
 
     def ready(self):
-        # Skip simulator during tests, migrations, management imports, or when explicitly disabled
         if os.environ.get("DISABLE_ORDER_SIMULATOR", "").lower() in ("1", "true", "yes"):
             return
         if "pytest" in sys.modules:
             return
-        skip_cmds = {"migrate", "makemigrations", "import_dataset", "test", "check", "shell"}
-        if any(cmd in sys.argv for cmd in skip_cmds):
-            return
-        # Avoid double-starting in Django's autoreloader parent process
-        if "runserver" in sys.argv and os.environ.get("RUN_MAIN") != "true":
+
+        is_dev_runserver = "runserver" in sys.argv and os.environ.get("RUN_MAIN") == "true"
+        explicit_in_process = (
+            os.environ.get("ENABLE_IN_PROCESS_SIMULATOR", "").lower() in ("1", "true", "yes")
+        )
+        if not (is_dev_runserver or explicit_in_process):
             return
 
         from simulator.order_simulator import start_background_simulator
