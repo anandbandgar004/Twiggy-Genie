@@ -1,0 +1,41 @@
+services:
+  mongodb:
+    image: mongo:8.0
+    container_name: twiggy-genie-mongo
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo_data:/data/db
+
+  mcp:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile.mcp
+    container_name: twiggy-genie-mcp
+    env_file:
+      - .env
+    environment:
+      - MONGODB_URI=mongodb://mongodb:27017
+    ports:
+      - "8001:8001"
+    depends_on:
+      - mongodb
+
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    container_name: twiggy-genie-backend
+    env_file:
+      - .env
+    environment:
+      - MONGODB_URI=mongodb://mongodb:27017
+      - MCP_BASE_URL=http://mcp:8001/mcp
+    ports:
+      - "8000:8000"
+    depends_on:
+      - mongodb
+      - mcp
+
+volumes:
+  mongo_data:
