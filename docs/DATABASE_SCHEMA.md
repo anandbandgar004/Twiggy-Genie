@@ -2,6 +2,10 @@
 
 All database access is centralized in `backend/core/repositories/` using PyMongo (`get_mongo_client()` / `get_db()` in `mongo.py`).
 
+## Entity-Relationship Diagram
+
+![Database Schema](diagrams/database_schema.png)
+
 ## Collections & Indexes
 
 ### 1. `users`

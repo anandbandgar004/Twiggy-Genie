@@ -2,35 +2,11 @@
 
 ## 1. High-Level Architecture
 
-```
-USER
-  |
-  v
-REACT FRONTEND (TypeScript + Vite + Tailwind)
-  |
-  v
-GENIE AI AGENT (Django API + Gemini Tool-Calling)
-  |
-  v
-MCP CLIENT  <--->  EXTERNAL AI CLIENTS (Claude / ChatGPT / Gemini / Cursor)
-  |                        |
-  v                        v
-REMOTE PYTHON MCP SERVER (/mcp, Streamable HTTP, Bearer Auth)
-  |
-  v
-SHARED BUSINESS SERVICE LAYER (Pure Python Services + Guardrails + ETA)
-  |
-  v
-PYMONGO REPOSITORY LAYER (Centralized MongoDB Access)
-  |
-  v
-MONGODB (users, restaurants, dishes, carts, orders, confirmations, conversations)
-```
+![High-Level Architecture](diagrams/high_level_architecture.png)
 
-Also:
-```
-DJANGO REST FRAMEWORK APIs (/api/*) ---> SHARED BUSINESS SERVICE LAYER ---> PYMONGO REPOSITORY LAYER ---> MONGODB
-```
+## 2. System Architecture
+
+![System Architecture](diagrams/system_architecture.png)
 
 ### Core Architectural Rule
 There is **only ONE implementation** of core commerce business logic. Both Django REST API views and MCP tools call the exact same `core.services` functions. No business logic or raw MongoDB queries may exist in API views, MCP tool handlers, or AI agent prompts.
