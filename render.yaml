@@ -1,13 +1,16 @@
 services:
   - type: web
     name: twiggy-genie-backend
+    plan: free
     runtime: python
     rootDir: .
     buildCommand: pip install -r backend/requirements.txt gunicorn
-    startCommand: cd backend && gunicorn config.wsgi:application --bind 0.0.0.0:$PORT --workers 2 --timeout 60
+    startCommand: cd backend && gunicorn config.wsgi:application --bind 0.0.0.0:$PORT --workers 1 --timeout 60
     envVars:
       - key: DJANGO_DEBUG
         value: "False"
+      - key: ENABLE_IN_PROCESS_SIMULATOR
+        value: "True"
       - key: DJANGO_ALLOWED_HOSTS
         sync: false # Set to your Render backend hostname, e.g. twiggy-genie-backend.onrender.com
       - key: GENIE_USE_MCP
@@ -33,6 +36,7 @@ services:
 
   - type: web
     name: twiggy-genie-mcp
+    plan: free
     runtime: python
     rootDir: .
     buildCommand: pip install -r backend/requirements.txt
@@ -48,15 +52,3 @@ services:
         value: "True"
       - key: MCP_ALLOWED_HOSTS
         sync: false # e.g. twiggy-genie-mcp.onrender.com,localhost:*,127.0.0.1:*
-
-  - type: worker
-    name: twiggy-genie-simulator
-    runtime: python
-    rootDir: .
-    buildCommand: pip install -r backend/requirements.txt
-    startCommand: cd backend && python manage.py run_simulator --interval 5 --step 15
-    envVars:
-      - key: MONGODB_URI
-        sync: false
-      - key: MONGODB_DATABASE
-        value: twiggy_genie
