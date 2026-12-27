@@ -56,10 +56,10 @@ export function Navbar() {
 
   return (
     <>
-      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur">
+      <header className="sticky top-0 z-30 border-b border-orange-600/20 bg-gradient-to-r from-orange-600 via-orange-500 to-amber-500 text-white shadow-sm">
         <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3">
-          <Link to="/" className="flex items-center gap-2 font-bold text-slate-900">
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-orange-500 text-white">
+          <Link to="/" className="flex items-center gap-2 font-bold text-white">
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/20 text-white backdrop-blur">
               <UtensilsCrossed className="h-4 w-4" />
             </span>
             <span className="text-lg tracking-tight">Twiggy Genie</span>
@@ -72,8 +72,8 @@ export function Navbar() {
                   to="/"
                   className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition ${
                     location.pathname === '/'
-                      ? 'bg-orange-50 text-orange-600'
-                      : 'text-slate-600 hover:bg-slate-100'
+                      ? 'bg-white text-orange-600 shadow-xs'
+                      : 'text-white/90 hover:bg-white/15'
                   }`}
                 >
                   <MessageSquare className="h-4 w-4" />
@@ -83,8 +83,8 @@ export function Navbar() {
                   to="/orders"
                   className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition ${
                     location.pathname.startsWith('/orders')
-                      ? 'bg-orange-50 text-orange-600'
-                      : 'text-slate-600 hover:bg-slate-100'
+                      ? 'bg-white text-orange-600 shadow-xs'
+                      : 'text-white/90 hover:bg-white/15'
                   }`}
                 >
                   <Package className="h-4 w-4" />
@@ -95,25 +95,27 @@ export function Navbar() {
               <button
                 type="button"
                 onClick={openProfile}
-                className="hidden items-center gap-2 rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs text-slate-600 hover:border-orange-300 md:flex"
+                className="hidden items-center gap-2 rounded-full border border-white/25 bg-white/15 px-3 py-1 text-xs text-white hover:bg-white/25 backdrop-blur md:flex"
                 title="Edit dietary & delivery profile"
               >
-                <span className="font-semibold text-slate-800">{user.city}</span>
+                <span className="font-semibold">{user.city}</span>
                 <span>•</span>
                 <span className="capitalize">{user.diet}</span>
                 {user.allergens.length > 0 && (
                   <>
                     <span>•</span>
-                    <span className="text-rose-600">No {user.allergens.join(', ')}</span>
+                    <span className="rounded-full bg-rose-600/90 px-2 py-0.5 text-[11px] font-semibold">
+                      No {user.allergens.join(', ')}
+                    </span>
                   </>
                 )}
-                <Settings className="h-3.5 w-3.5 text-slate-400" />
+                <Settings className="h-3.5 w-3.5 text-white/80" />
               </button>
 
               <button
                 type="button"
                 onClick={openProfile}
-                className="rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:bg-slate-100 md:hidden"
+                className="rounded-lg border border-white/25 p-1.5 text-white hover:bg-white/15 md:hidden"
                 title="Profile Settings"
               >
                 <Settings className="h-4 w-4" />
@@ -122,7 +124,7 @@ export function Navbar() {
               <button
                 type="button"
                 onClick={handleLogout}
-                className="flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100"
+                className="flex items-center gap-1 rounded-lg border border-white/25 bg-white/10 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-white/20"
                 title="Logout"
               >
                 <LogOut className="h-3.5 w-3.5" />

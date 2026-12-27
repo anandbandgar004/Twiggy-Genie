@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, MapPin } from 'lucide-react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { ArrowLeft, MapPin, RotateCcw } from 'lucide-react';
 import { extractErrorMessage, ordersApi } from '../api/client';
 import { Navbar } from '../components/Navbar';
 import { OrderTracker } from '../components/OrderTracker';
+import { useAppStore } from '../store/useAppStore';
 import type { Order } from '../types';
 
 export function OrderDetailPage() {
@@ -11,6 +12,8 @@ export function OrderDetailPage() {
   const [order, setOrder] = useState<Order | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [cancelling, setCancelling] = useState(false);
+  const { reorderFromOrder, loadingAction } = useAppStore();
+  const navigate = useNavigate();
 
   const loadOrder = useCallback(async () => {
     if (!orderId) return;
@@ -45,7 +48,7 @@ export function OrderDetailPage() {
   const canCancel = order && (order.status === 'PLACED' || order.status === 'ACCEPTED');
 
   return (
-    <div className="min-h-screen bg-slate-50">
+    <div className="min-h-screen bg-foodie-pattern">
       <Navbar />
       <main className="mx-auto max-w-3xl p-4 sm:p-6 space-y-4">
         <Link
@@ -74,16 +77,29 @@ export function OrderDetailPage() {
                   {order.delivery_address} • ETA {order.eta} mins
                 </p>
               </div>
-              {canCancel && (
+              <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  disabled={cancelling}
-                  onClick={handleCancel}
-                  className="rounded-xl border border-rose-300 bg-rose-50 px-4 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100 disabled:opacity-50"
+                  disabled={loadingAction}
+                  onClick={async () => {
+                    const ok = await reorderFromOrder(order);
+                    if (ok) navigate('/');
+                  }}
+                  className="inline-flex items-center gap-1 rounded-xl border border-orange-200 bg-orange-50 px-3 py-2 text-xs font-semibold text-orange-700 hover:bg-orange-100 disabled:opacity-50"
                 >
-                  {cancelling ? 'Cancelling...' : 'Cancel Order'}
+                  <RotateCcw className="h-3.5 w-3.5" /> Reorder
                 </button>
-              )}
+                {canCancel && (
+                  <button
+                    type="button"
+                    disabled={cancelling}
+                    onClick={handleCancel}
+                    className="rounded-xl border border-rose-300 bg-rose-50 px-4 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100 disabled:opacity-50"
+                  >
+                    {cancelling ? 'Cancelling...' : 'Cancel Order'}
+                  </button>
+                )}
+              </div>
             </div>
 
             <OrderTracker status={order.status} />

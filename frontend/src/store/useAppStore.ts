@@ -1,5 +1,12 @@
 import { create } from 'zustand';
-import { authApi, cartApi, chatApi, extractErrorMessage, ordersApi } from '../api/client';
+import {
+  authApi,
+  cartApi,
+  chatApi,
+  extractErrorCode,
+  extractErrorMessage,
+  ordersApi,
+} from '../api/client';
 import type {
   Cart,
   ChatMessageItem,
@@ -11,14 +18,29 @@ import type {
   UserProfile,
 } from '../types';
 
+export interface ConversationSummary {
+  conversation_id: string;
+  updated_at: string;
+  title: string;
+}
+
+interface PendingReplace {
+  dishId: string;
+  quantity: number;
+  message: string;
+}
+
 interface AppState {
   token: string | null;
   user: UserProfile | null;
   cart: Cart | null;
   activePreview: OrderPreview | null;
   conversationId: string | null;
+  conversations: ConversationSummary[];
   messages: ChatMessageItem[];
   orders: Order[];
+  pendingReplace: PendingReplace | null;
+  selectedRestaurant: Restaurant | null;
   loadingChat: boolean;
   loadingAction: boolean;
   error: string | null;
@@ -26,8 +48,14 @@ interface AppState {
   setAuth: (token: string, user: UserProfile) => void;
   logout: () => void;
   clearError: () => void;
+  setSelectedRestaurant: (r: Restaurant | null) => void;
+  dismissPendingReplace: () => void;
+  confirmPendingReplace: () => Promise<void>;
   loadSession: () => Promise<void>;
+  loadConversations: () => Promise<void>;
+  selectConversation: (id: string) => Promise<void>;
   refreshCart: () => Promise<void>;
+  addDishToCart: (dishId: string, quantity?: number, replaceRestaurant?: boolean) => Promise<boolean>;
   sendMessage: (text: string) => Promise<void>;
   updateCartQuantity: (dishId: string, quantity: number) => Promise<void>;
   clearCart: () => Promise<void>;
@@ -35,8 +63,11 @@ interface AppState {
   confirmOrder: (reconfirmedAbove2000?: boolean) => Promise<Order | null>;
   rejectPreview: () => void;
   fetchOrders: () => Promise<void>;
+  reorderFromOrder: (order: Order) => Promise<boolean>;
   newConversation: () => void;
-  updateProfile: (payload: Partial<Pick<UserProfile, 'name' | 'city' | 'address' | 'diet' | 'allergens' | 'default_budget'>>) => Promise<boolean>;
+  updateProfile: (
+    payload: Partial<Pick<UserProfile, 'name' | 'city' | 'address' | 'diet' | 'allergens' | 'default_budget'>>,
+  ) => Promise<boolean>;
 }
 
 function extractCardsFromToolCalls(toolCalls: ToolCallTraceItem[]): {
@@ -65,8 +96,11 @@ export const useAppStore = create<AppState>((set, get) => ({
   cart: null,
   activePreview: null,
   conversationId: localStorage.getItem('tg_conversation_id'),
+  conversations: [],
   messages: [],
   orders: [],
+  pendingReplace: null,
+  selectedRestaurant: null,
   loadingChat: false,
   loadingAction: false,
   error: null,
@@ -85,46 +119,90 @@ export const useAppStore = create<AppState>((set, get) => ({
       cart: null,
       activePreview: null,
       conversationId: null,
+      conversations: [],
       messages: [],
       orders: [],
+      pendingReplace: null,
+      selectedRestaurant: null,
       error: null,
     });
   },
 
   clearError: () => set({ error: null }),
 
+  setSelectedRestaurant: (r) => set({ selectedRestaurant: r }),
+
+  dismissPendingReplace: () => set({ pendingReplace: null }),
+
+  confirmPendingReplace: async () => {
+    const pending = get().pendingReplace;
+    if (!pending) return;
+    set({ pendingReplace: null });
+    await get().addDishToCart(pending.dishId, pending.quantity, true);
+  },
+
   loadSession: async () => {
     const token = get().token;
     if (!token) return;
     try {
-      const [meRes, cartRes] = await Promise.all([authApi.me(), cartApi.get()]);
-      set({ user: meRes.data.user, cart: cartRes.data.cart });
+      const [meRes, cartRes, ordersRes] = await Promise.all([
+        authApi.me(),
+        cartApi.get(),
+        ordersApi.list(),
+      ]);
+      set({ user: meRes.data.user, cart: cartRes.data.cart, orders: ordersRes.data.orders });
+      await get().loadConversations();
 
       const savedConvId = localStorage.getItem('tg_conversation_id');
       if (savedConvId) {
-        try {
-          const convRes = await chatApi.getConversation(savedConvId);
-          const conv = convRes.data.conversation;
-          const hydrated: ChatMessageItem[] = conv.messages
-            .filter((m) => (m.role === 'user' || m.role === 'assistant') && m.content)
-            .map((m, idx) => ({
-              id: `hist-${idx}`,
-              role: m.role as 'user' | 'assistant',
-              content: m.content || '',
-              timestamp: new Date().toISOString(),
-            }));
-          set({
-            conversationId: conv.conversation_id,
-            messages: hydrated,
-            activePreview: conv.active_preview,
-          });
-        } catch {
-          localStorage.removeItem('tg_conversation_id');
-          set({ conversationId: null });
-        }
+        await get().selectConversation(savedConvId);
       }
     } catch {
       get().logout();
+    }
+  },
+
+  loadConversations: async () => {
+    try {
+      const res = await chatApi.list();
+      const summaries: ConversationSummary[] = res.data.conversations.map((c) => {
+        const firstUser = c.messages.find((m) => m.role === 'user' && m.content);
+        const title = firstUser?.content
+          ? firstUser.content.slice(0, 42) + (firstUser.content.length > 42 ? '...' : '')
+          : 'New conversation';
+        return {
+          conversation_id: c.conversation_id,
+          updated_at: c.updated_at,
+          title,
+        };
+      });
+      set({ conversations: summaries });
+    } catch {
+      // Non-fatal
+    }
+  },
+
+  selectConversation: async (id: string) => {
+    try {
+      const convRes = await chatApi.getConversation(id);
+      const conv = convRes.data.conversation;
+      const hydrated: ChatMessageItem[] = conv.messages
+        .filter((m) => (m.role === 'user' || m.role === 'assistant') && m.content)
+        .map((m, idx) => ({
+          id: `hist-${idx}`,
+          role: m.role as 'user' | 'assistant',
+          content: m.content || '',
+          timestamp: new Date().toISOString(),
+        }));
+      localStorage.setItem('tg_conversation_id', conv.conversation_id);
+      set({
+        conversationId: conv.conversation_id,
+        messages: hydrated,
+        activePreview: conv.active_preview,
+      });
+    } catch {
+      localStorage.removeItem('tg_conversation_id');
+      set({ conversationId: null, messages: [] });
     }
   },
 
@@ -134,6 +212,29 @@ export const useAppStore = create<AppState>((set, get) => ({
       set({ cart: res.data.cart });
     } catch (err) {
       set({ error: extractErrorMessage(err) });
+    }
+  },
+
+  addDishToCart: async (dishId, quantity = 1, replaceRestaurant = false) => {
+    set({ loadingAction: true, error: null });
+    try {
+      const res = await cartApi.addItem(dishId, quantity, replaceRestaurant);
+      set({ cart: res.data.cart, activePreview: null, loadingAction: false });
+      return true;
+    } catch (err) {
+      if (extractErrorCode(err) === 'CROSS_RESTAURANT_CART') {
+        set({
+          loadingAction: false,
+          pendingReplace: {
+            dishId,
+            quantity,
+            message: extractErrorMessage(err),
+          },
+        });
+        return false;
+      }
+      set({ loadingAction: false, error: extractErrorMessage(err) });
+      return false;
     }
   },
 
@@ -173,6 +274,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         activePreview: active_preview,
         loadingChat: false,
       }));
+      await get().loadConversations();
     } catch (err) {
       set({ loadingChat: false, error: extractErrorMessage(err) });
     }
@@ -248,6 +350,22 @@ export const useAppStore = create<AppState>((set, get) => ({
       set({ orders: res.data.orders, loadingAction: false });
     } catch (err) {
       set({ loadingAction: false, error: extractErrorMessage(err) });
+    }
+  },
+
+  reorderFromOrder: async (order: Order) => {
+    set({ loadingAction: true, error: null });
+    try {
+      await cartApi.clear();
+      for (const item of order.items_snapshot) {
+        await cartApi.addItem(item.dish_id, item.quantity, true);
+      }
+      await get().refreshCart();
+      set({ loadingAction: false });
+      return true;
+    } catch (err) {
+      set({ loadingAction: false, error: extractErrorMessage(err) });
+      return false;
     }
   },
 

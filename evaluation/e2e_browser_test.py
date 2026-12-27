@@ -124,16 +124,14 @@ def run_browser_e2e() -> None:
             page.get_by_text("Your Profile & Guardrails").wait_for(state="detached")
             print("[E2E] Profile Editing Modal: PASS")
 
-            # 3. Add item to cart via authenticated session & test CartPanel -> Preview -> Confirmation -> Order -> Cancel
-            token = page.evaluate("() => localStorage.getItem('tg_token')")
-            add_resp = httpx.post(
-                f"http://127.0.0.1:{dj_port}/api/cart/items/",
-                headers={"Authorization": f"Bearer {token}"},
-                json={"dish_id": "D0001", "quantity": 1},
-            )
-            assert add_resp.status_code == 200
-            page.reload()
-            page.get_by_text("Mysore Masala Dosa").wait_for()
+            # 3. Browse Restaurants tab -> MenuModal -> Add to Cart -> CartPanel
+            page.get_by_role("button", name="Browse Restaurants").click()
+            page.locator("section").get_by_text("Chaat Hub 1").click()
+            page.get_by_placeholder("Filter dishes...").wait_for()
+            page.get_by_role("button", name="Add to Cart").first.click()
+            page.locator("div.fixed button").first.click()
+            page.get_by_text("Chaat Hub 1").first.wait_for()
+            print("[E2E] Browse Restaurants -> Menu Modal -> Add to Cart: PASS")
 
             # Click Preview Order -> Confirm & Place -> Place Order
             page.get_by_role("button", name="Preview Order").click()

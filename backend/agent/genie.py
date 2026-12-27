@@ -1,6 +1,7 @@
 """Genie AI Agent orchestrator with multi-turn tool calling and safety enforcement."""
 
 import json
+import logging
 import time
 from typing import Any
 
@@ -20,6 +21,24 @@ from agent.tool_executor import (
 )
 
 MAX_TOOL_ROUNDS = 8
+logger = logging.getLogger(__name__)
+
+
+def _format_ai_error(exc: Exception) -> str:
+    """Map raw AI provider exceptions to concise, user-friendly messages."""
+    msg = str(exc).lower()
+    if "429" in msg or "resource_exhausted" in msg or "quota" in msg or "rate" in msg:
+        return (
+            "Genie is temporarily unavailable because the AI model's rate limit or "
+            "daily quota has been reached. Please try again in a little while."
+        )
+    if "503" in msg or "unavailable" in msg or "overloaded" in msg:
+        return "Genie's AI service is currently busy. Please try again in a few seconds."
+    if "timeout" in msg or "timed out" in msg or "connect" in msg:
+        return "Genie took too long to respond. Please try again."
+    if "401" in msg or "403" in msg or "api_key" in msg or "not configured" in msg:
+        return "Genie's AI service is not configured properly right now. Please contact support."
+    return "I encountered a temporary issue communicating with the AI service. Please try again."
 
 
 def _json_safe(obj: Any) -> Any:
@@ -75,10 +94,9 @@ class GenieAgent:
                     tools=GENIE_TOOL_SCHEMAS,
                 )
             except Exception as exc:
-                reply_text = (
-                    "I encountered an issue communicating with the AI model. "
-                    f"Please try again. ({exc})"
-                )
+                logger.warning("Genie AI generation failed: %s", exc)
+                reply_text = _format_ai_error(exc)
+                messages.append({"role": "assistant", "content": reply_text})
                 break
 
             total_usage["input_tokens"] += ai_resp.usage.input_tokens

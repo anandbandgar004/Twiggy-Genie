@@ -206,11 +206,24 @@ def test_allergen_rejection_and_model_error_recovery(agent_db):
     assert r1["tool_calls"][0]["ok"] is False
     assert r1["tool_calls"][0]["result"]["code"] == "ALLERGEN_VIOLATION"
 
-    # Model error recovery
+    # Model error recovery + persisted assistant error message in conversation history
     r2 = genie.handle_message(
         user_id=user["id"], message="Try again", conversation_id=r1["conversation_id"]
     )
-    assert "issue communicating with the AI model" in r2["reply"]
+    assert "currently busy" in r2["reply"]
+    assert "503" not in r2["reply"]
+    saved_conv = agent_db["conversations"].find_one({"conversation_id": r1["conversation_id"]})
+    assert saved_conv["messages"][-1]["role"] == "assistant"
+    assert "currently busy" in saved_conv["messages"][-1]["content"]
+
+    # Verify user-friendly error formatting for quota/timeout/generic errors
+    from agent.genie import _format_ai_error
+
+    quota_msg = _format_ai_error(RuntimeError("429 RESOURCE_EXHAUSTED {'error': ...}"))
+    assert "rate limit or daily quota" in quota_msg
+    assert "RESOURCE_EXHAUSTED" not in quota_msg
+    assert "timeout" in _format_ai_error(TimeoutError("Request timeout")).lower() or "took too long" in _format_ai_error(TimeoutError("Request timeout"))
+    assert "temporary issue" in _format_ai_error(RuntimeError("unexpected internal error"))
 
 
 def test_safety_helpers():

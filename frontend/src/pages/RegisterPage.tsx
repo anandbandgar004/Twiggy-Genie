@@ -55,7 +55,7 @@ export function RegisterPage() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-slate-50 px-4 py-8">
+    <div className="min-h-screen flex items-center justify-center bg-foodie-pattern px-4 py-8">
       <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-8 shadow-sm">
         <div className="flex flex-col items-center text-center mb-6">
           <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-orange-500 text-white">

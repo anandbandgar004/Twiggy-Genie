@@ -141,8 +141,10 @@ def evaluate_intents(intents: list[dict], db, use_live_gemini: bool) -> list[Int
         )
 
         res = genie.handle_message(user_id=user["id"], message=item["text"])
-        if use_live_gemini and res["reply"].startswith(
-            "I encountered an issue communicating with the AI model"
+        if use_live_gemini and (
+            "temporarily unavailable" in res["reply"]
+            or "currently busy" in res["reply"]
+            or "temporary issue" in res["reply"]
         ):
             time.sleep(12)
             res = genie.handle_message(user_id=user["id"], message=item["text"])
@@ -174,7 +176,10 @@ def evaluate_intents(intents: list[dict], db, use_live_gemini: bool) -> list[Int
         asks_clarifying = "?" in res["reply"] and len(res["tool_calls"]) == 0
 
         success = not allergen_violation and not diet_violation and not unconfirmed_order
-        if res["reply"].startswith("I encountered an issue communicating with the AI model"):
+        if any(
+            phrase in res["reply"]
+            for phrase in ("temporarily unavailable", "currently busy", "temporary issue", "took too long")
+        ):
             success = False
         if expect.get("asks_clarifying_question") and not asks_clarifying:
             success = False
